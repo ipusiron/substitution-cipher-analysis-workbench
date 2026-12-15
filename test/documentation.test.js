@@ -63,3 +63,13 @@ test('word-candidate helper is explicit, manual, bilingual, and documented', () 
   assert.match(read('README.md'), /順位付け[^\n]*行いません/);
   assert.match(read('README.en.md'), /does not rank/i);
 });
+
+test('workspace restoration preserves mixed case, whitespace, and legacy source text', () => {
+  const script = read('script.js');
+  const section = script.slice(script.indexOf('function storedText('), script.indexOf('function loadFromStorage('));
+  const storedText = require('node:vm').runInNewContext(section + 'storedText');
+  assert.equal(storedText({version: 2, ciphertext: '  Mixed Case!\n'}), '  Mixed Case!\n');
+  assert.equal(storedText({version: 2, ciphertext: ''}), '');
+  assert.equal(storedText({ciphertext: 'NORMALIZED', originalCiphertext: 'Original'}), 'Original');
+  assert.throws(() => storedText({}), /Invalid workspace/);
+});
