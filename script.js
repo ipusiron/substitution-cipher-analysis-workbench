@@ -19,7 +19,10 @@
   let mappingHistoryIndex = 0;
   let mappingSnapshots = [];
   let snapshotSerial = 0;
-  let language = localStorage.getItem('cipher-workbench-language') === 'en' ? 'en' : 'ja';
+  let language = 'ja';
+  try {
+    if (localStorage.getItem('cipher-workbench-language') === 'en') language = 'en';
+  } catch { /* The workspace is also usable without storage. */ }
   const executedAnalyses = new Set();
   const lastRunTimes = new Map();
   let activeReferenceType = null;
@@ -601,6 +604,7 @@
         mappingMessage.className = 'mapping-message';
       });
       input.addEventListener('keydown', (e) => {
+        if (isComposing(e)) return;
         if (e.key === 'Enter') {
           applyMapping();
         }
@@ -622,7 +626,7 @@
     btnCopyDerived.addEventListener('click', copyDerivedText);
     languageBtn.addEventListener('click', () => {
       language = language === 'ja' ? 'en' : 'ja';
-      localStorage.setItem('cipher-workbench-language', language);
+      try { localStorage.setItem('cipher-workbench-language', language); } catch { /* Session only. */ }
       applyLanguage();
     });
 
@@ -640,6 +644,7 @@
     btnDeleteCandidate.addEventListener('click', deleteCandidateSnapshot);
     candidateSelect.addEventListener('change', renderCandidateComparison);
     candidateName.addEventListener('keydown', event => {
+      if (isComposing(event)) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         saveCandidateSnapshot();
@@ -648,6 +653,7 @@
 
     wordCandidateCipher.addEventListener('input', updateWordCandidatePattern);
     wordCandidateCipher.addEventListener('keydown', event => {
+      if (isComposing(event)) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         findWordCandidates();
@@ -712,9 +718,21 @@
     setupViewerNavigation('wordHints');
   }
 
+  function isComposing(event) {
+    return event.isComposing || event.keyCode === 229;
+  }
+
   function setupKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
-      // Ignore if typing in input/textarea
+      if (isComposing(e)) return;
+      // Save works while the text editor has focus.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveToStorage();
+        return;
+      }
+
+      // Ignore other shortcuts if typing in input/textarea
       if (e.target.matches('input, textarea')) {
         if (e.key === 'Escape') {
           e.target.blur();
@@ -739,13 +757,6 @@
       if (e.key === 'Escape') {
         helpModal.classList.add('hidden');
         refModal.classList.add('hidden');
-        return;
-      }
-
-      // Ctrl+S: Save
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-        e.preventDefault();
-        saveToStorage();
         return;
       }
 
@@ -786,10 +797,12 @@
   }
 
   // Toast notification
+  let toastTimer;
   function showToast(message, type = '') {
+    clearTimeout(toastTimer);
     toast.textContent = message;
     toast.className = 'toast show ' + type;
-    setTimeout(() => {
+    toastTimer = setTimeout(() => {
       toast.classList.remove('show');
     }, 2000);
   }
@@ -1109,18 +1122,23 @@
     }
   }
 
+  function storedText(data) {
+    if (typeof data?.ciphertext !== 'string') throw new Error('Invalid workspace');
+    // Older workspaces may include the original input separately.
+    if (typeof data.originalCiphertext === 'string' && data.originalCiphertext) {
+      return data.originalCiphertext;
+    }
+    return data.ciphertext;
+  }
+
   function loadFromStorage() {
     try {
       const saved = localStorage.getItem('cipher-workbench-state');
       if (saved) {
         const data = JSON.parse(saved);
         let loadedMapping = Core.createEmptyMapping();
-        if (typeof data.ciphertext === 'string') {
-          cipherInput.value = typeof data.originalCiphertext === 'string' && data.originalCiphertext
-            ? data.originalCiphertext
-            : data.ciphertext.toUpperCase();
-          updateCharCount();
-        }
+        cipherInput.value = storedText(data);
+        updateCharCount();
         if (data.mapping && Core.validateMapping(data.mapping).valid) {
           loadedMapping = Core.normalizeMapping(data.mapping);
         }
